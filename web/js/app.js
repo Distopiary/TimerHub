@@ -141,12 +141,27 @@
   };
   const isCheck = (t) => t.kind in CHECK_RESET && t.launch_type === 'none' && t.launch_target === CHECK_MARK;
 
-  // Quantité : { goal, qty, at } rangé dans links (jsonb, inutilisé par ces lignes).
+  // Suivi : { goal, qty, boxes, multi, at } rangé dans links (jsonb, inutilisé par ces lignes).
+  //  boxes : nombre de cases (1 à 4, une par personnage) ; multi : compteur de chaque case.
   // qty ne vaut que pour la période (jour ou semaine) de "at" : il repart donc à 0 au reset.
   const goalOf = (t) => (t.links && t.links[0] && t.links[0].goal) || 0;
   function qtyOf(t, now) {
     const q = goalOf(t) ? t.links[0] : null;
     return q && q.at && new Date(q.at) >= S.periodStart(t, now) ? q.qty || 0 : 0;
+  }
+
+  const MAX_BOXES = 4;
+  const infoOf = (t) => (t.links && t.links[0]) || {};
+  const boxesOf = (t) => Math.min(MAX_BOXES, Math.max(1, infoOf(t).boxes || 1));
+  const targetOf = (t) => goalOf(t) || 1; // sans objectif, un clic suffit
+
+  // Compteurs des 4 cases pour la période en cours
+  function countsOf(t, now) {
+    const q = infoOf(t);
+    const fresh = q.at && new Date(q.at) >= S.periodStart(t, now);
+    const counts = Array.from({ length: MAX_BOXES }, (_, i) => (fresh && q.multi && q.multi[i]) || 0);
+    if (boxesOf(t) === 1) counts[0] = S.status(t, now).done ? Math.max(targetOf(t), qtyOf(t, now)) : qtyOf(t, now);
+    return counts;
   }
 
   // Enregistrement groupé (clics rapides sur +). Tant qu'il n'est pas parti, la valeur locale
@@ -181,35 +196,102 @@
     ? { prev_done_at: t.last_done_at || null, last_done_at: new Date().toISOString() }
     : { last_done_at: null, prev_done_at: null });
 
-  // Change la quantité et/ou l'objectif ; la case suit : cochée si l'objectif est atteint.
-  function setQuantity(t, qty, goal) {
-    if (!goal) { saveCheck(t, { links: [] }); return; }
+  // Enregistre le suivi ; la ligne est faite quand toutes ses cases ont atteint l'objectif.
+  function saveInfo(t, { goal = goalOf(t), boxes = boxesOf(t), counts }) {
     const now = new Date();
-    const reached = qty >= goal;
+    const reached = counts.slice(0, boxes).every((c) => c >= (goal || 1));
     saveCheck(t, {
-      links: [{ goal, qty, at: now.toISOString() }],
+      links: [{ goal, boxes, qty: counts[0], multi: counts, at: now.toISOString() }],
       ...(reached !== S.status(t, now).done ? donePatch(t, reached) : {}),
     });
+  }
+
+  function setQuantity(t, qty) {
+    const counts = countsOf(t, new Date());
+    counts[0] = qty;
+    saveInfo(t, { counts });
+  }
+
+  // Ajouter ou retirer l'objectif garde les cases déjà cochées
+  function setGoal(t, goal) {
+    const old = goalOf(t);
+    let counts = countsOf(t, new Date());
+    if (!goal || !old) counts = counts.map((c) => (c >= (old || 1) ? goal || 1 : 0));
+    else if (boxesOf(t) === 1) counts[0] = qtyOf(t, new Date());
+    saveInfo(t, { goal, counts });
+  }
+
+  // Une case parmi plusieurs : +1 par clic jusqu'à l'objectif, puis retour à 0 (step -1 : corrige)
+  function stepBox(t, i, step) {
+    const counts = countsOf(t, new Date());
+    counts[i] = step > 0 && counts[i] >= targetOf(t) ? 0 : Math.max(0, counts[i] + step);
+    saveInfo(t, { counts });
   }
 
   function toggleCheck(t) {
     const now = new Date();
     const done = S.status(t, now).done;
-    const patch = donePatch(t, !done);
     // Décocher une ligne dont l'objectif est atteint remet son compteur à 0
-    if (done && goalOf(t) && qtyOf(t, now) >= goalOf(t)) patch.links = [{ goal: goalOf(t), qty: 0, at: now.toISOString() }];
-    saveCheck(t, patch);
+    if (done && goalOf(t) && qtyOf(t, now) >= goalOf(t)) setQuantity(t, 0);
+    else saveCheck(t, donePatch(t, !done));
+  }
+
+  const byPosition = (a, b) => (a.position || 0) - (b.position || 0);
+
+  // Enregistre l'ordre affiché d'une liste (seules les lignes déplacées sont envoyées)
+  function saveOrder(list) {
+    const moved = [];
+    $$('.chk', list).forEach((el, position) => {
+      const t = state.checks.find((x) => x.id === el.dataset.id);
+      if (t && t.position !== position) { t.position = position; moved.push(t); }
+    });
+    state.checks.sort(byPosition);
+    moved.forEach((t) => saveCheck(t, { position: t.position }));
+  }
+
+  // Glisser-déposer par la poignée (souris et tactile). On déplace les voisines autour de la ligne
+  // tenue, jamais la ligne elle-même : la retirer du DOM couperait le geste tactile.
+  let dragRow = null;
+  function startDrag(e, row) {
+    const list = row.parentElement;
+    const before = $$('.chk', list);
+    dragRow = row;
+    row.classList.add('dragging');
+    const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      let n;
+      while ((n = row.previousElementSibling) && ev.clientY < mid(n)) list.insertBefore(n, row.nextElementSibling);
+      while ((n = row.nextElementSibling) && ev.clientY > mid(n)) list.insertBefore(n, row);
+      if (ev.clientY < 80) window.scrollBy(0, -8);
+      else if (ev.clientY > window.innerHeight - 40) window.scrollBy(0, 8);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', end);
+      row.classList.remove('dragging');
+      dragRow = null;
+      if (ev.type === 'pointercancel') before.forEach((el) => list.appendChild(el));
+      else saveOrder(list);
+      render();
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
   }
 
   function splitTasks(rows) {
     rows.forEach((t) => { const p = pendingChecks.get(t.id); if (p) Object.assign(t, p.patch); });
-    state.checks = rows.filter(isCheck);
+    state.checks = rows.filter(isCheck).sort(byPosition);
     state.tasks = rows.filter((t) => !isCheck(t));
   }
 
   // Met à jour les lignes sur place, pour ne pas perdre une saisie en cours pendant une synchro.
   function renderChecks(now) {
     $('#checks').classList.toggle('hidden', state.pending || state.view !== 'tasks');
+    if (dragRow) return; // l'affichage est refait à la fin du déplacement
     $$('#checks [data-checks]').forEach((sec) =>
       renderCheckList(sec, state.checks.filter((t) => t.kind === sec.dataset.checks), now));
   }
@@ -225,9 +307,16 @@
         el = document.createElement('div');
         el.dataset.id = t.id;
         el.innerHTML = `
+          <button type="button" class="chk-grip" title="Glisser pour déplacer (ou flèches haut / bas)" aria-label="Déplacer la ligne">
+            <svg viewBox="0 0 10 16" width="8" height="13" fill="currentColor"><circle cx="2" cy="3" r="1.4"/><circle cx="8" cy="3" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="13" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
+          </button>
           <button type="button" class="check" data-check="toggle" role="checkbox">
             <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <span class="chk-boxes">${Array.from({ length: MAX_BOXES }, (_, n) => `
+            <button type="button" class="check chk-box chk-box-${n + 1}" data-box="${n}" role="checkbox">
+              <svg viewBox="0 0 24 24" width="12" height="12"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span>
+            </button>`).join('')}</span>
           <input class="chk-text" maxlength="200" aria-label="Texte de la ligne">
           <span class="chk-qty">
             <input class="chk-num" data-num="qty" inputmode="numeric" maxlength="5" title="Quantité faite" aria-label="Quantité faite">
@@ -235,15 +324,32 @@
             <input class="chk-num" data-num="goal" inputmode="numeric" maxlength="5" placeholder="qté" title="Quantité objectif (vide = sans quantité)" aria-label="Quantité objectif">
             <button type="button" class="icon-btn chk-plus" data-check="plus" title="Ajouter 1" aria-label="Ajouter 1">+1</button>
           </span>
+          <button type="button" class="icon-btn chk-boxbtn" data-check="boxes"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-8 9-8s9 3 9 8z"/></svg><span></span></button>
           <button type="button" class="icon-btn" data-check="delete" title="Supprimer" aria-label="Supprimer">✕</button>`;
       }
       const isDone = S.status(t, now).done;
       const goal = goalOf(t);
       if (isDone) done++;
       el.className = 'chk' + (isDone ? ' done' : '') + (goal ? ' has-goal' : '');
+      const boxes = boxesOf(t);
+      el.classList.toggle('multi', boxes > 1);
+      const counts = countsOf(t, now);
+      $$('.chk-box', el).forEach((b, n) => {
+        const full = counts[n] >= targetOf(t);
+        b.classList.toggle('hidden', n >= boxes);
+        b.classList.toggle('full', full);
+        b.setAttribute('aria-checked', full);
+        b.setAttribute('aria-label', `${t.title}, personnage ${n + 1}`);
+        b.title = `Personnage ${n + 1}` + (goal ? ` : ${counts[n]}/${goal} (clic : +1, clic droit : -1)` : '');
+        $('span', b).textContent = goal && !full ? counts[n] : '';
+      });
+      const boxBtn = $('.chk-boxbtn', el);
+      $('span', boxBtn).textContent = boxes;
+      boxBtn.title = `${boxes} personnage${boxes > 1 ? 's' : ''} (cliquer pour changer, 1 à ${MAX_BOXES})`;
+      boxBtn.setAttribute('aria-label', boxBtn.title);
       const nums = { qty: goal ? qtyOf(t, now) : '', goal: goal || '' };
       $$('.chk-num', el).forEach((n) => { if (n !== document.activeElement) n.value = nums[n.dataset.num]; });
-      const box = $('.check', el);
+      const box = $('[data-check="toggle"]', el);
       box.setAttribute('aria-checked', isDone);
       box.setAttribute('aria-label', t.title);
       const text = $('.chk-text', el);
@@ -255,9 +361,13 @@
   }
 
   async function addCheck(title, kind) {
+    // Une nouvelle ligne reprend le nombre de cases de la dernière ligne de sa liste
+    const last = state.checks.filter((t) => t.kind === kind).pop();
+    const boxes = last ? boxesOf(last) : 1;
+    const links = boxes > 1 ? [{ goal: 0, boxes, qty: 0, multi: [0, 0, 0, 0], at: new Date().toISOString() }] : [];
     const position = state.checks.reduce((m, t) => Math.max(m, t.position || 0), -1) + 1;
     await state.store.insert('tasks', {
-      title, kind, ...CHECK_RESET[kind], links: [],
+      title, kind, ...CHECK_RESET[kind], links,
       launch_type: 'none', launch_target: CHECK_MARK, notify: false, position,
     });
     await reload();
@@ -297,11 +407,14 @@
       }
     });
     list.addEventListener('click', (e) => {
+      const boxEl = e.target.closest('[data-box]');
+      if (boxEl) { const row = findCheck(e); if (row) stepBox(row, +boxEl.dataset.box, 1); return; }
       const btn = e.target.closest('[data-check]');
       const t = btn && findCheck(e);
       if (!t) return;
       if (btn.dataset.check === 'toggle') toggleCheck(t);
-      else if (btn.dataset.check === 'plus') setQuantity(t, qtyOf(t, new Date()) + 1, goalOf(t));
+      else if (btn.dataset.check === 'plus') setQuantity(t, qtyOf(t, new Date()) + 1);
+      else if (btn.dataset.check === 'boxes') saveInfo(t, { boxes: (boxesOf(t) % MAX_BOXES) + 1, counts: countsOf(t, new Date()) });
       else deleteCheck(t);
     });
     list.addEventListener('change', (e) => {
@@ -312,7 +425,7 @@
         const goal = goalOf(t);
         const raw = e.target.value.trim();
         const isGoal = e.target.dataset.num === 'goal';
-        if (/^\d*$/.test(raw)) setQuantity(t, isGoal ? qty : Number(raw), isGoal ? Number(raw) : goal);
+        if (/^\d*$/.test(raw)) { if (isGoal) setGoal(t, Number(raw)); else setQuantity(t, Number(raw)); }
         else e.target.value = isGoal ? goal || '' : qty;
         return;
       }
@@ -323,6 +436,29 @@
     });
     list.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches('.chk-text, .chk-num')) e.target.blur();
+    });
+    list.addEventListener('contextmenu', (e) => {
+      const boxEl = e.target.closest('[data-box]');
+      const t = boxEl && findCheck(e);
+      if (!t) return;
+      e.preventDefault();
+      if (goalOf(t)) stepBox(t, +boxEl.dataset.box, -1);
+    });
+    list.addEventListener('pointerdown', (e) => {
+      const grip = e.target.closest('.chk-grip');
+      if (!grip || dragRow || e.button !== 0) return;
+      e.preventDefault();
+      startDrag(e, grip.closest('.chk'));
+    });
+    list.addEventListener('keydown', (e) => {
+      const grip = e.target.closest('.chk-grip');
+      if (!grip || dragRow || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const row = grip.closest('.chk');
+      const n = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+      if (!n) return;
+      row.parentElement.insertBefore(n, e.key === 'ArrowUp' ? row.nextElementSibling : row);
+      saveOrder(row.parentElement);
     });
     list.addEventListener('focusin', (e) => { if (e.target.matches('.chk-num')) e.target.select(); });
     window.addEventListener('pagehide', flushChecks);
@@ -687,7 +823,7 @@
 
   function signature(now) {
     return [
-      ...state.checks.map((t) => t.id + (S.status(t, now).done ? '1' : '0') + qtyOf(t, now)),
+      ...state.checks.map((t) => t.id + (S.status(t, now).done ? '1' : '0') + countsOf(t, now)),
       ...state.tasks.map((t) => t.id + (S.status(t, now).done ? '1' : '0')),
     ].join('|');
   }

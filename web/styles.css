@@ -471,6 +471,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .checks-hint { font-size: 11px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .checks-list { margin-top: 4px; }
 .chk { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; }
+.chk-grip {
+  flex: none; display: grid; place-items: center; width: 14px; height: 100%; margin: 0 -2px 0 -6px; padding: 0;
+  border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: grab; opacity: 0; touch-action: none;
+}
+.chk:hover .chk-grip, .chk-grip:focus-visible { opacity: .8; }
+.chk.dragging { background: var(--surface-3); border-radius: 7px; box-shadow: var(--shadow); cursor: grabbing; }
+.chk.dragging .chk-grip { opacity: 1; cursor: grabbing; }
 .chk .check { width: 18px; height: 18px; border-radius: 5px; padding: 0; }
 .chk .check svg { width: 12px; height: 12px; }
 .chk.done .check { background: var(--success); border-color: var(--success); color: #062b1c; }
@@ -484,6 +491,20 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 @supports (field-sizing: content) {
   .chk input.chk-text:not([type="checkbox"]):not([type="file"]) { field-sizing: content; flex: 0 1 auto; width: auto; min-width: 40px; }
 }
+/* Plusieurs personnages : une couleur fixe par case */
+.chk-boxes { flex: none; display: flex; gap: 4px; }
+.chk:not(.multi) .chk-boxes, .chk.multi > .check, .chk.multi .chk-plus, .chk.multi input.chk-num[data-num="qty"] { display: none !important; }
+.chk .chk-box { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: 10px; font-weight: 700; line-height: 1; }
+.chk .chk-box:hover { border-color: var(--c); filter: brightness(1.2); }
+.chk .chk-box svg { display: none; }
+.chk .chk-box.full, .chk.done .chk-box.full { background: var(--c); border-color: var(--c); color: #0b0d12; }
+.chk .chk-box.full svg { display: block; }
+.chk .chk-box.full span { display: none; }
+.chk-box-1 { --c: #4fa8ff; }
+.chk-box-2 { --c: #ffb02e; }
+.chk-box-3 { --c: #ff6fae; }
+.chk-box-4 { --c: #3ddc97; }
+.chk .icon-btn.chk-boxbtn { display: flex; align-items: center; justify-content: center; gap: 3px; width: auto; min-width: 30px; padding: 0 4px; }
 .chk-qty { flex: none; display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
 .chk-qty input.chk-num:not([type="checkbox"]):not([type="file"]) {
   width: 34px; padding: 1px 2px; font-size: 12px; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums;
@@ -501,9 +522,14 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .checks-add .btn { flex: none; padding: 2px 9px; font-size: 13px; border-radius: 7px; }
 @media (hover: none) {
   .chk { height: 32px; }
+  .chk-grip { width: 22px; opacity: .6; }
   .chk .check { width: 22px; height: 22px; }
   .chk .icon-btn { opacity: .6; width: 28px; height: 28px; }
   .chk:not(.has-goal) .chk-qty { opacity: .6; }
+  .chk .icon-btn.chk-boxbtn { width: auto; }
+  /* Place réduite : les réglages apparaissent en touchant le texte de la ligne */
+  .chk.multi:not(:focus-within) .chk-boxbtn, .chk.multi:not(:focus-within) [data-check="delete"],
+  .chk.multi:not(.has-goal):not(:focus-within) .chk-qty { display: none; }
 }
 @media (max-width: 640px) {
   .checks-hint { display: none; }
