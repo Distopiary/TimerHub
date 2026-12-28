@@ -15,7 +15,7 @@
 
   const state = {
     tasks: [],
-    checks: [],       // lignes du module « Tous les jours »
+    checks: [],       // lignes des checklists (jour et semaine)
     folders: [],
     member: null,     // ligne "membre" du compte connecté
     members: [],      // liste complète (administrateur uniquement)
@@ -131,14 +131,18 @@
     render();
   }
 
-  // ---------------- Module « Tous les jours » ----------------
-  // Une ligne = une tâche journalière (reset à minuit) marquée par launch_target :
+  // ---------------- Checklists « Tous les jours » et « Toutes les semaines » ----------------
+  // Une ligne = une tâche journalière ou hebdomadaire marquée par launch_target :
   // même table que les tâches, donc synchro cloud sans changement de schéma.
   const CHECK_MARK = '@check';
-  const isCheck = (t) => t.kind === 'daily' && t.launch_type === 'none' && t.launch_target === CHECK_MARK;
+  const CHECK_RESET = {
+    daily: { reset_hour: 0, reset_minute: 0 },
+    weekly: { reset_hour: 0, reset_minute: 1, reset_weekday: 1 }, // lundi 0:01
+  };
+  const isCheck = (t) => t.kind in CHECK_RESET && t.launch_type === 'none' && t.launch_target === CHECK_MARK;
 
   // Quantité : { goal, qty, at } rangé dans links (jsonb, inutilisé par ces lignes).
-  // qty ne vaut que pour le jour de "at" : il repart donc à 0 à minuit.
+  // qty ne vaut que pour la période (jour ou semaine) de "at" : il repart donc à 0 au reset.
   const goalOf = (t) => (t.links && t.links[0] && t.links[0].goal) || 0;
   function qtyOf(t, now) {
     const q = goalOf(t) ? t.links[0] : null;
@@ -206,10 +210,15 @@
   // Met à jour les lignes sur place, pour ne pas perdre une saisie en cours pendant une synchro.
   function renderChecks(now) {
     $('#checks').classList.toggle('hidden', state.pending || state.view !== 'tasks');
-    const list = $('#checks-list');
+    $$('#checks [data-checks]').forEach((sec) =>
+      renderCheckList(sec, state.checks.filter((t) => t.kind === sec.dataset.checks), now));
+  }
+
+  function renderCheckList(sec, checks, now) {
+    const list = $('.checks-list', sec);
     const rows = new Map($$('.chk', list).map((el) => [el.dataset.id, el]));
     let done = 0;
-    state.checks.forEach((t, i) => {
+    checks.forEach((t, i) => {
       let el = rows.get(t.id);
       rows.delete(t.id);
       if (!el) {
@@ -221,7 +230,7 @@
           </button>
           <input class="chk-text" maxlength="200" aria-label="Texte de la ligne">
           <span class="chk-qty">
-            <input class="chk-num" data-num="qty" inputmode="numeric" maxlength="5" title="Quantité faite aujourd'hui" aria-label="Quantité faite">
+            <input class="chk-num" data-num="qty" inputmode="numeric" maxlength="5" title="Quantité faite" aria-label="Quantité faite">
             <span class="chk-slash">/</span>
             <input class="chk-num" data-num="goal" inputmode="numeric" maxlength="5" placeholder="qté" title="Quantité objectif (vide = sans quantité)" aria-label="Quantité objectif">
             <button type="button" class="icon-btn chk-plus" data-check="plus" title="Ajouter 1" aria-label="Ajouter 1">+1</button>
@@ -242,13 +251,13 @@
       if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
     });
     rows.forEach((el) => el.remove());
-    $('#checks-count').textContent = state.checks.length ? `${done}/${state.checks.length}` : '';
+    $('[data-checks-count]', sec).textContent = checks.length ? `${done}/${checks.length}` : '';
   }
 
-  async function addCheck(title) {
+  async function addCheck(title, kind) {
     const position = state.checks.reduce((m, t) => Math.max(m, t.position || 0), -1) + 1;
     await state.store.insert('tasks', {
-      title, kind: 'daily', reset_hour: 0, reset_minute: 0, links: [],
+      title, kind, ...CHECK_RESET[kind], links: [],
       launch_type: 'none', launch_target: CHECK_MARK, notify: false, position,
     });
     await reload();
@@ -275,18 +284,18 @@
       const row = e.target.closest('.chk');
       return row && state.checks.find((t) => t.id === row.dataset.id);
     };
-    $('#checks-add').addEventListener('submit', async (e) => {
+    const list = $('#checks');
+    list.addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = e.target.elements.title;
       const title = input.value.trim();
       if (!title) return;
       input.value = '';
-      try { await addCheck(title); } catch (err) {
+      try { await addCheck(title, e.target.closest('[data-checks]').dataset.checks); } catch (err) {
         if (!input.value) input.value = title;
         toast('Ajout impossible : ' + err.message, 'error');
       }
     });
-    const list = $('#checks-list');
     list.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-check]');
       const t = btn && findCheck(e);

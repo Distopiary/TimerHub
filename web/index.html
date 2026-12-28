@@ -37,16 +37,28 @@
   <div class="banner banner-update hidden" id="update-banner"></div>
 
   <main>
-    <section class="checks hidden" id="checks">
-      <div class="checks-head">Tous les jours <span class="count" id="checks-count"></span>
-        <span class="checks-hint">reset à minuit</span>
-        <form class="checks-add" id="checks-add" autocomplete="off">
-          <input name="title" maxlength="200" placeholder="Ajouter…" aria-label="Nouvelle ligne à cocher tous les jours">
-          <button type="submit" class="btn" title="Ajouter" aria-label="Ajouter">+</button>
-        </form>
-      </div>
-      <div class="checks-list" id="checks-list"></div>
-    </section>
+    <div class="checks-wrap hidden" id="checks">
+      <section class="checks" data-checks="daily">
+        <div class="checks-head">Tous les jours <span class="count" data-checks-count></span>
+          <span class="checks-hint">reset à minuit</span>
+          <form class="checks-add" autocomplete="off">
+            <input name="title" maxlength="200" placeholder="Ajouter…" aria-label="Nouvelle ligne à cocher tous les jours">
+            <button type="submit" class="btn" title="Ajouter" aria-label="Ajouter">+</button>
+          </form>
+        </div>
+        <div class="checks-list"></div>
+      </section>
+      <section class="checks" data-checks="weekly">
+        <div class="checks-head">Toutes les semaines <span class="count" data-checks-count></span>
+          <span class="checks-hint">reset lundi 0:01</span>
+          <form class="checks-add" autocomplete="off">
+            <input name="title" maxlength="200" placeholder="Ajouter…" aria-label="Nouvelle ligne à cocher toutes les semaines">
+            <button type="submit" class="btn" title="Ajouter" aria-label="Ajouter">+</button>
+          </form>
+        </div>
+        <div class="checks-list"></div>
+      </section>
+    </div>
     <div class="toolbar" id="toolbar"></div>
     <section id="content"></section>
     <div class="empty hidden" id="empty">
