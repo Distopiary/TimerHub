@@ -137,7 +137,68 @@
   const CHECK_MARK = '@check';
   const isCheck = (t) => t.kind === 'daily' && t.launch_type === 'none' && t.launch_target === CHECK_MARK;
 
+  // Quantité : { goal, qty, at } rangé dans links (jsonb, inutilisé par ces lignes).
+  // qty ne vaut que pour le jour de "at" : il repart donc à 0 à minuit.
+  const goalOf = (t) => (t.links && t.links[0] && t.links[0].goal) || 0;
+  function qtyOf(t, now) {
+    const q = goalOf(t) ? t.links[0] : null;
+    return q && q.at && new Date(q.at) >= S.periodStart(t, now) ? q.qty || 0 : 0;
+  }
+
+  // Enregistrement groupé (clics rapides sur +). Tant qu'il n'est pas parti, la valeur locale
+  // prime sur ce que renvoie une synchro.
+  const pendingChecks = new Map();
+  function saveCheck(t, patch) {
+    Object.assign(t, patch);
+    const old = pendingChecks.get(t.id);
+    if (old) clearTimeout(old.timer);
+    const entry = { store: state.store, patch: { ...(old && old.patch), ...patch } };
+    entry.timer = setTimeout(() => flushCheck(t.id), 400);
+    pendingChecks.set(t.id, entry);
+    render();
+  }
+  async function flushCheck(id) {
+    const entry = pendingChecks.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    try {
+      await entry.store.update('tasks', id, entry.patch);
+      if (pendingChecks.get(id) === entry) pendingChecks.delete(id);
+    } catch (e) {
+      if (pendingChecks.get(id) !== entry) return;
+      pendingChecks.delete(id);
+      toast('Échec de la sauvegarde : ' + e.message, 'error');
+      reload();
+    }
+  }
+  const flushChecks = () => [...pendingChecks.keys()].forEach(flushCheck);
+
+  const donePatch = (t, done) => (done
+    ? { prev_done_at: t.last_done_at || null, last_done_at: new Date().toISOString() }
+    : { last_done_at: null, prev_done_at: null });
+
+  // Change la quantité et/ou l'objectif ; la case suit : cochée si l'objectif est atteint.
+  function setQuantity(t, qty, goal) {
+    if (!goal) { saveCheck(t, { links: [] }); return; }
+    const now = new Date();
+    const reached = qty >= goal;
+    saveCheck(t, {
+      links: [{ goal, qty, at: now.toISOString() }],
+      ...(reached !== S.status(t, now).done ? donePatch(t, reached) : {}),
+    });
+  }
+
+  function toggleCheck(t) {
+    const now = new Date();
+    const done = S.status(t, now).done;
+    const patch = donePatch(t, !done);
+    // Décocher une ligne dont l'objectif est atteint remet son compteur à 0
+    if (done && goalOf(t) && qtyOf(t, now) >= goalOf(t)) patch.links = [{ goal: goalOf(t), qty: 0, at: now.toISOString() }];
+    saveCheck(t, patch);
+  }
+
   function splitTasks(rows) {
+    rows.forEach((t) => { const p = pendingChecks.get(t.id); if (p) Object.assign(t, p.patch); });
     state.checks = rows.filter(isCheck);
     state.tasks = rows.filter((t) => !isCheck(t));
   }
@@ -159,11 +220,20 @@
             <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <input class="chk-text" maxlength="200" aria-label="Texte de la ligne">
+          <span class="chk-qty">
+            <input class="chk-num" data-num="qty" inputmode="numeric" maxlength="5" title="Quantité faite aujourd'hui" aria-label="Quantité faite">
+            <span class="chk-slash">/</span>
+            <input class="chk-num" data-num="goal" inputmode="numeric" maxlength="5" placeholder="qté" title="Quantité objectif (vide = sans quantité)" aria-label="Quantité objectif">
+            <button type="button" class="icon-btn chk-plus" data-check="plus" title="Ajouter 1" aria-label="Ajouter 1">+1</button>
+          </span>
           <button type="button" class="icon-btn" data-check="delete" title="Supprimer" aria-label="Supprimer">✕</button>`;
       }
       const isDone = S.status(t, now).done;
+      const goal = goalOf(t);
       if (isDone) done++;
-      el.className = 'chk' + (isDone ? ' done' : '');
+      el.className = 'chk' + (isDone ? ' done' : '') + (goal ? ' has-goal' : '');
+      const nums = { qty: goal ? qtyOf(t, now) : '', goal: goal || '' };
+      $$('.chk-num', el).forEach((n) => { if (n !== document.activeElement) n.value = nums[n.dataset.num]; });
       const box = $('.check', el);
       box.setAttribute('aria-checked', isDone);
       box.setAttribute('aria-label', t.title);
@@ -221,18 +291,33 @@
       const btn = e.target.closest('[data-check]');
       const t = btn && findCheck(e);
       if (!t) return;
-      if (btn.dataset.check === 'toggle') toggleDone(t); else deleteCheck(t);
+      if (btn.dataset.check === 'toggle') toggleCheck(t);
+      else if (btn.dataset.check === 'plus') setQuantity(t, qtyOf(t, new Date()) + 1, goalOf(t));
+      else deleteCheck(t);
     });
     list.addEventListener('change', (e) => {
       const t = findCheck(e);
-      if (!t || !e.target.matches('.chk-text')) return;
+      if (!t) return;
+      if (e.target.matches('.chk-num')) {
+        const qty = qtyOf(t, new Date());
+        const goal = goalOf(t);
+        const raw = e.target.value.trim();
+        const isGoal = e.target.dataset.num === 'goal';
+        if (/^\d*$/.test(raw)) setQuantity(t, isGoal ? qty : Number(raw), isGoal ? Number(raw) : goal);
+        else e.target.value = isGoal ? goal || '' : qty;
+        return;
+      }
+      if (!e.target.matches('.chk-text')) return;
       const title = e.target.value.trim();
       if (title && title !== t.title) renameCheck(t, title);
       else e.target.value = t.title;
     });
     list.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.matches('.chk-text')) e.target.blur();
+      if (e.key === 'Enter' && e.target.matches('.chk-text, .chk-num')) e.target.blur();
     });
+    list.addEventListener('focusin', (e) => { if (e.target.matches('.chk-num')) e.target.select(); });
+    window.addEventListener('pagehide', flushChecks);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushChecks(); });
   }
 
   // ---------------- Identifiants ----------------
@@ -592,7 +677,10 @@
   }
 
   function signature(now) {
-    return [...state.checks, ...state.tasks].map((t) => t.id + (S.status(t, now).done ? '1' : '0')).join('|');
+    return [
+      ...state.checks.map((t) => t.id + (S.status(t, now).done ? '1' : '0') + qtyOf(t, now)),
+      ...state.tasks.map((t) => t.id + (S.status(t, now).done ? '1' : '0')),
+    ].join('|');
   }
 
   function tick() {

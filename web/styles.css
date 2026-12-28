@@ -478,6 +478,19 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 }
 .chk input.chk-text:not([type="checkbox"]):not([type="file"]):hover { border-color: var(--border); }
 .chk input.chk-text:not([type="checkbox"]):not([type="file"]):focus { background: var(--bg-2); border-color: var(--accent); }
+/* Le champ prend la largeur du texte pour que la quantité soit juste après */
+@supports (field-sizing: content) {
+  .chk input.chk-text:not([type="checkbox"]):not([type="file"]) { field-sizing: content; flex: 0 1 auto; width: auto; min-width: 40px; }
+}
+.chk-qty { flex: none; display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+.chk-qty input.chk-num:not([type="checkbox"]):not([type="file"]) {
+  width: 34px; padding: 1px 2px; font-size: 12px; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums;
+}
+.chk.has-goal .chk-num[data-num="qty"] { color: var(--text); font-weight: 600; }
+.chk:not(.has-goal) .chk-num[data-num="qty"], .chk:not(.has-goal) .chk-slash, .chk:not(.has-goal) .chk-plus { display: none; }
+.chk:not(.has-goal) .chk-qty { opacity: 0; }
+.chk:hover .chk-qty, .chk:focus-within .chk-qty { opacity: 1; }
+.chk .icon-btn.chk-plus { opacity: 1; width: auto; min-width: 26px; padding: 0 6px; margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--text); background: var(--surface-3); }
 .chk.done input.chk-text { color: var(--muted); text-decoration: line-through; }
 .chk .icon-btn { flex: none; width: 22px; height: 22px; font-size: 11px; opacity: 0; }
 .chk:hover .icon-btn, .chk .icon-btn:focus-visible { opacity: 1; }
@@ -488,6 +501,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
   .chk { height: 32px; }
   .chk .check { width: 22px; height: 22px; }
   .chk .icon-btn { opacity: .6; width: 28px; height: 28px; }
+  .chk:not(.has-goal) .chk-qty { opacity: .6; }
 }
 @media (max-width: 640px) {
   .checks-hint { display: none; }
