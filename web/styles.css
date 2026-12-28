@@ -462,3 +462,34 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
   .link-row input[data-k="label"] { grid-column: 1 / -1; }
   .row { flex-direction: column; }
 }
+
+/* ---------- Module « Tous les jours » (checklist compacte) ---------- */
+.checks { margin-bottom: 14px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.checks-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.checks-hint { font-size: 11px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.checks-list { margin-top: 4px; }
+.chk { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; }
+.chk .check { width: 18px; height: 18px; border-radius: 5px; padding: 0; }
+.chk .check svg { width: 12px; height: 12px; }
+.chk.done .check { background: var(--success); border-color: var(--success); color: #062b1c; }
+.chk input.chk-text:not([type="checkbox"]):not([type="file"]) {
+  flex: 1; min-width: 0; padding: 1px 5px; font-size: 13px; border-radius: 6px;
+  background: transparent; border-color: transparent; text-overflow: ellipsis;
+}
+.chk input.chk-text:not([type="checkbox"]):not([type="file"]):hover { border-color: var(--border); }
+.chk input.chk-text:not([type="checkbox"]):not([type="file"]):focus { background: var(--bg-2); border-color: var(--accent); }
+.chk.done input.chk-text { color: var(--muted); text-decoration: line-through; }
+.chk .icon-btn { flex: none; width: 22px; height: 22px; font-size: 11px; opacity: 0; }
+.chk:hover .icon-btn, .chk .icon-btn:focus-visible { opacity: 1; }
+.checks-add { display: flex; gap: 6px; margin-left: auto; width: 240px; min-width: 0; }
+.checks-add input:not([type="checkbox"]):not([type="file"]) { flex: 1; min-width: 0; padding: 2px 8px; font-size: 12px; border-radius: 7px; }
+.checks-add .btn { flex: none; padding: 2px 9px; font-size: 13px; border-radius: 7px; }
+@media (hover: none) {
+  .chk { height: 32px; }
+  .chk .check { width: 22px; height: 22px; }
+  .chk .icon-btn { opacity: .6; width: 28px; height: 28px; }
+}
+@media (max-width: 640px) {
+  .checks-hint { display: none; }
+  .checks-add { flex: 1; width: auto; }
+}

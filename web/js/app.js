@@ -15,6 +15,7 @@
 
   const state = {
     tasks: [],
+    checks: [],       // lignes du module « Tous les jours »
     folders: [],
     member: null,     // ligne "membre" du compte connecté
     members: [],      // liste complète (administrateur uniquement)
@@ -113,12 +114,12 @@
   async function reload() {
     if (state.user) {
       try { await loadMembership(); } catch (e) { toast('Impossible de vérifier le compte : ' + e.message, 'error'); }
-      if (state.pending) { state.tasks = []; state.folders = []; render(); return; }
+      if (state.pending) { state.tasks = []; state.checks = []; state.folders = []; render(); return; }
     }
     try {
-      state.tasks = await state.store.list('tasks');
+      splitTasks(await state.store.list('tasks'));
     } catch (e) {
-      if (e.cached) { state.tasks = e.cached; toast('Hors ligne : affichage de la dernière copie', 'warn'); }
+      if (e.cached) { splitTasks(e.cached); toast('Hors ligne : affichage de la dernière copie', 'warn'); }
       else toast('Impossible de charger les tâches : ' + e.message, 'error');
     }
     try {
@@ -128,6 +129,110 @@
       else toast('Impossible de charger les dossiers : ' + e.message, 'error');
     }
     render();
+  }
+
+  // ---------------- Module « Tous les jours » ----------------
+  // Une ligne = une tâche journalière (reset à minuit) marquée par launch_target :
+  // même table que les tâches, donc synchro cloud sans changement de schéma.
+  const CHECK_MARK = '@check';
+  const isCheck = (t) => t.kind === 'daily' && t.launch_type === 'none' && t.launch_target === CHECK_MARK;
+
+  function splitTasks(rows) {
+    state.checks = rows.filter(isCheck);
+    state.tasks = rows.filter((t) => !isCheck(t));
+  }
+
+  // Met à jour les lignes sur place, pour ne pas perdre une saisie en cours pendant une synchro.
+  function renderChecks(now) {
+    $('#checks').classList.toggle('hidden', state.pending || state.view !== 'tasks');
+    const list = $('#checks-list');
+    const rows = new Map($$('.chk', list).map((el) => [el.dataset.id, el]));
+    let done = 0;
+    state.checks.forEach((t, i) => {
+      let el = rows.get(t.id);
+      rows.delete(t.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.id = t.id;
+        el.innerHTML = `
+          <button type="button" class="check" data-check="toggle" role="checkbox">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <input class="chk-text" maxlength="200" aria-label="Texte de la ligne">
+          <button type="button" class="icon-btn" data-check="delete" title="Supprimer" aria-label="Supprimer">✕</button>`;
+      }
+      const isDone = S.status(t, now).done;
+      if (isDone) done++;
+      el.className = 'chk' + (isDone ? ' done' : '');
+      const box = $('.check', el);
+      box.setAttribute('aria-checked', isDone);
+      box.setAttribute('aria-label', t.title);
+      const text = $('.chk-text', el);
+      if (text !== document.activeElement) { text.value = t.title; text.title = t.title; }
+      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+    });
+    rows.forEach((el) => el.remove());
+    $('#checks-count').textContent = state.checks.length ? `${done}/${state.checks.length}` : '';
+  }
+
+  async function addCheck(title) {
+    const position = state.checks.reduce((m, t) => Math.max(m, t.position || 0), -1) + 1;
+    await state.store.insert('tasks', {
+      title, kind: 'daily', reset_hour: 0, reset_minute: 0, links: [],
+      launch_type: 'none', launch_target: CHECK_MARK, notify: false, position,
+    });
+    await reload();
+  }
+
+  async function renameCheck(t, title) {
+    t.title = title;
+    try { await state.store.update('tasks', t.id, { title }); } catch (e) {
+      toast('Échec de la sauvegarde : ' + e.message, 'error');
+      reload();
+    }
+  }
+
+  async function deleteCheck(t) {
+    if (!window.confirm(`Supprimer « ${t.title} » ?`)) return;
+    try {
+      await state.store.remove('tasks', t.id);
+      reload();
+    } catch (e) { toast('Suppression impossible : ' + e.message, 'error'); }
+  }
+
+  function bindChecks() {
+    const findCheck = (e) => {
+      const row = e.target.closest('.chk');
+      return row && state.checks.find((t) => t.id === row.dataset.id);
+    };
+    $('#checks-add').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = e.target.elements.title;
+      const title = input.value.trim();
+      if (!title) return;
+      input.value = '';
+      try { await addCheck(title); } catch (err) {
+        if (!input.value) input.value = title;
+        toast('Ajout impossible : ' + err.message, 'error');
+      }
+    });
+    const list = $('#checks-list');
+    list.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-check]');
+      const t = btn && findCheck(e);
+      if (!t) return;
+      if (btn.dataset.check === 'toggle') toggleDone(t); else deleteCheck(t);
+    });
+    list.addEventListener('change', (e) => {
+      const t = findCheck(e);
+      if (!t || !e.target.matches('.chk-text')) return;
+      const title = e.target.value.trim();
+      if (title && title !== t.title) renameCheck(t, title);
+      else e.target.value = t.title;
+    });
+    list.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('.chk-text')) e.target.blur();
+    });
   }
 
   // ---------------- Identifiants ----------------
@@ -229,6 +334,8 @@
     const endOfToday = new Date(now); endOfToday.setHours(24, 0, 0, 0);
     counts.badge = all.filter((x) => !x.s.done && (x.t.kind !== 'once' || x.s.due < endOfToday)).length;
     $$('[data-count]').forEach((el) => { el.textContent = counts[el.dataset.count] || ''; });
+
+    renderChecks(now);
 
     const empty = $('#empty');
     if (state.pending) {
@@ -485,7 +592,7 @@
   }
 
   function signature(now) {
-    return state.tasks.map((t) => t.id + (S.status(t, now).done ? '1' : '0')).join('|');
+    return [...state.checks, ...state.tasks].map((t) => t.id + (S.status(t, now).done ? '1' : '0')).join('|');
   }
 
   function tick() {
@@ -1231,6 +1338,7 @@
 
   // ---------------- Événements ----------------
   function bindStatic() {
+    bindChecks();
     $('#btn-add').addEventListener('click', () => openEditor(null));
     $('#empty').addEventListener('click', (e) => {
       if (e.target.closest('[data-action="folder-new"]')) openFolderForm(null);

@@ -37,6 +37,16 @@
   <div class="banner banner-update hidden" id="update-banner"></div>
 
   <main>
+    <section class="checks hidden" id="checks">
+      <div class="checks-head">Tous les jours <span class="count" id="checks-count"></span>
+        <span class="checks-hint">reset à minuit</span>
+        <form class="checks-add" id="checks-add" autocomplete="off">
+          <input name="title" maxlength="200" placeholder="Ajouter…" aria-label="Nouvelle ligne à cocher tous les jours">
+          <button type="submit" class="btn" title="Ajouter" aria-label="Ajouter">+</button>
+        </form>
+      </div>
+      <div class="checks-list" id="checks-list"></div>
+    </section>
     <div class="toolbar" id="toolbar"></div>
     <section id="content"></section>
     <div class="empty hidden" id="empty">
