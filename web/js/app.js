@@ -143,6 +143,7 @@
 
   // Suivi : { goal, qty, boxes, multi, at } rangé dans links (jsonb, inutilisé par ces lignes).
   //  boxes : nombre de cases (1 à 4, une par personnage) ; multi : compteur de chaque case.
+  // Une séparation est une ligne avec links = [{ sep: true }] ; son titre est facultatif.
   // qty ne vaut que pour la période (jour ou semaine) de "at" : il repart donc à 0 au reset.
   const goalOf = (t) => (t.links && t.links[0] && t.links[0].goal) || 0;
   function qtyOf(t, now) {
@@ -152,6 +153,7 @@
 
   const MAX_BOXES = 4;
   const infoOf = (t) => (t.links && t.links[0]) || {};
+  const isSep = (t) => !!infoOf(t).sep;
   const boxesOf = (t) => Math.min(MAX_BOXES, Math.max(1, infoOf(t).boxes || 1));
   const targetOf = (t) => goalOf(t) || 1; // sans objectif, un clic suffit
 
@@ -206,12 +208,6 @@
     });
   }
 
-  function setQuantity(t, qty) {
-    const counts = countsOf(t, new Date());
-    counts[0] = qty;
-    saveInfo(t, { counts });
-  }
-
   // Ajouter ou retirer l'objectif garde les cases déjà cochées
   function setGoal(t, goal) {
     const old = goalOf(t);
@@ -221,19 +217,11 @@
     saveInfo(t, { goal, counts });
   }
 
-  // Une case parmi plusieurs : +1 par clic jusqu'à l'objectif, puis retour à 0 (step -1 : corrige)
+  // Clic sur une case : +1 par clic jusqu'à l'objectif, puis retour à 0 (step -1 : corrige)
   function stepBox(t, i, step) {
     const counts = countsOf(t, new Date());
     counts[i] = step > 0 && counts[i] >= targetOf(t) ? 0 : Math.max(0, counts[i] + step);
     saveInfo(t, { counts });
-  }
-
-  function toggleCheck(t) {
-    const now = new Date();
-    const done = S.status(t, now).done;
-    // Décocher une ligne dont l'objectif est atteint remet son compteur à 0
-    if (done && goalOf(t) && qtyOf(t, now) >= goalOf(t)) setQuantity(t, 0);
-    else saveCheck(t, donePatch(t, !done));
   }
 
   const byPosition = (a, b) => (a.position || 0) - (b.position || 0);
@@ -300,33 +288,40 @@
     const list = $('.checks-list', sec);
     const rows = new Map($$('.chk', list).map((el) => [el.dataset.id, el]));
     let done = 0;
+    let total = 0; // sans les séparations
     checks.forEach((t, i) => {
       let el = rows.get(t.id);
       rows.delete(t.id);
       if (!el) {
         el = document.createElement('div');
         el.dataset.id = t.id;
-        el.innerHTML = `
+        const grip = `
           <button type="button" class="chk-grip" title="Glisser pour déplacer (ou flèches haut / bas)" aria-label="Déplacer la ligne">
             <svg viewBox="0 0 10 16" width="8" height="13" fill="currentColor"><circle cx="2" cy="3" r="1.4"/><circle cx="8" cy="3" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="13" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
-          </button>
-          <button type="button" class="check" data-check="toggle" role="checkbox">
-            <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
+          </button>`;
+        const del = '<button type="button" class="icon-btn" data-check="delete" title="Supprimer" aria-label="Supprimer">✕</button>';
+        el.innerHTML = isSep(t) ? `${grip}
+          <input class="chk-text" maxlength="200" placeholder="titre" title="Titre (facultatif)" aria-label="Titre de la séparation">
+          <span class="chk-line"></span>
+          ${del}` : `${grip}
           <span class="chk-boxes">${Array.from({ length: MAX_BOXES }, (_, n) => `
             <button type="button" class="check chk-box chk-box-${n + 1}" data-box="${n}" role="checkbox">
               <svg viewBox="0 0 24 24" width="12" height="12"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span>
             </button>`).join('')}</span>
           <input class="chk-text" maxlength="200" aria-label="Texte de la ligne">
           <span class="chk-qty">
-            <input class="chk-num" data-num="qty" inputmode="numeric" maxlength="5" title="Quantité faite" aria-label="Quantité faite">
             <span class="chk-slash">/</span>
-            <input class="chk-num" data-num="goal" inputmode="numeric" maxlength="5" placeholder="qté" title="Quantité objectif (vide = sans quantité)" aria-label="Quantité objectif">
-            <button type="button" class="icon-btn chk-plus" data-check="plus" title="Ajouter 1" aria-label="Ajouter 1">+1</button>
+            <input class="chk-num" inputmode="numeric" maxlength="5" placeholder="qté" title="Quantité objectif (vide = sans quantité)" aria-label="Quantité objectif">
           </span>
           <button type="button" class="icon-btn chk-boxbtn" data-check="boxes"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-8 9-8s9 3 9 8z"/></svg><span></span></button>
-          <button type="button" class="icon-btn" data-check="delete" title="Supprimer" aria-label="Supprimer">✕</button>`;
+          ${del}`;
       }
+      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+      const text = $('.chk-text', el);
+      if (text !== document.activeElement) text.value = t.title;
+      if (isSep(t)) { el.className = 'chk chk-sep' + (t.title ? '' : ' no-title'); return; }
+      text.title = t.title;
+      total++;
       const isDone = S.status(t, now).done;
       const goal = goalOf(t);
       if (isDone) done++;
@@ -339,32 +334,26 @@
         b.classList.toggle('hidden', n >= boxes);
         b.classList.toggle('full', full);
         b.setAttribute('aria-checked', full);
-        b.setAttribute('aria-label', `${t.title}, personnage ${n + 1}`);
-        b.title = `Personnage ${n + 1}` + (goal ? ` : ${counts[n]}/${goal} (clic : +1, clic droit : -1)` : '');
+        b.setAttribute('aria-label', boxes > 1 ? `${t.title}, personnage ${n + 1}` : t.title);
+        b.title = [boxes > 1 && `Personnage ${n + 1}`, goal && `${counts[n]}/${goal} (clic : +1, clic droit : -1)`].filter(Boolean).join(' : ');
         $('span', b).textContent = goal && !full ? counts[n] : '';
       });
       const boxBtn = $('.chk-boxbtn', el);
       $('span', boxBtn).textContent = boxes;
       boxBtn.title = `${boxes} personnage${boxes > 1 ? 's' : ''} (cliquer pour changer, 1 à ${MAX_BOXES})`;
       boxBtn.setAttribute('aria-label', boxBtn.title);
-      const nums = { qty: goal ? qtyOf(t, now) : '', goal: goal || '' };
-      $$('.chk-num', el).forEach((n) => { if (n !== document.activeElement) n.value = nums[n.dataset.num]; });
-      const box = $('[data-check="toggle"]', el);
-      box.setAttribute('aria-checked', isDone);
-      box.setAttribute('aria-label', t.title);
-      const text = $('.chk-text', el);
-      if (text !== document.activeElement) { text.value = t.title; text.title = t.title; }
-      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+      const num = $('.chk-num', el);
+      if (num !== document.activeElement) num.value = goal || '';
     });
     rows.forEach((el) => el.remove());
-    $('[data-checks-count]', sec).textContent = checks.length ? `${done}/${checks.length}` : '';
+    $('[data-checks-count]', sec).textContent = total ? `${done}/${total}` : '';
   }
 
-  async function addCheck(title, kind) {
+  async function addCheck(title, kind, sep = false) {
     // Une nouvelle ligne reprend le nombre de cases de la dernière ligne de sa liste
-    const last = state.checks.filter((t) => t.kind === kind).pop();
+    const last = state.checks.filter((t) => t.kind === kind && !isSep(t)).pop();
     const boxes = last ? boxesOf(last) : 1;
-    const links = boxes > 1 ? [{ goal: 0, boxes, qty: 0, multi: [0, 0, 0, 0], at: new Date().toISOString() }] : [];
+    const links = sep ? [{ sep: true }] : boxes > 1 ? [{ goal: 0, boxes, qty: 0, multi: [0, 0, 0, 0], at: new Date().toISOString() }] : [];
     const position = state.checks.reduce((m, t) => Math.max(m, t.position || 0), -1) + 1;
     await state.store.insert('tasks', {
       title, kind, ...CHECK_RESET[kind], links,
@@ -382,7 +371,7 @@
   }
 
   async function deleteCheck(t) {
-    if (!window.confirm(`Supprimer « ${t.title} » ?`)) return;
+    if (!isSep(t) && !window.confirm(`Supprimer « ${t.title} » ?`)) return;
     try {
       await state.store.remove('tasks', t.id);
       reload();
@@ -407,32 +396,34 @@
       }
     });
     list.addEventListener('click', (e) => {
+      const sepBtn = e.target.closest('[data-add-sep]');
+      if (sepBtn) {
+        addCheck('', sepBtn.closest('[data-checks]').dataset.checks, true)
+          .catch((err) => toast('Ajout impossible : ' + err.message, 'error'));
+        return;
+      }
       const boxEl = e.target.closest('[data-box]');
       if (boxEl) { const row = findCheck(e); if (row) stepBox(row, +boxEl.dataset.box, 1); return; }
       const btn = e.target.closest('[data-check]');
       const t = btn && findCheck(e);
       if (!t) return;
-      if (btn.dataset.check === 'toggle') toggleCheck(t);
-      else if (btn.dataset.check === 'plus') setQuantity(t, qtyOf(t, new Date()) + 1);
-      else if (btn.dataset.check === 'boxes') saveInfo(t, { boxes: (boxesOf(t) % MAX_BOXES) + 1, counts: countsOf(t, new Date()) });
+      if (btn.dataset.check === 'boxes') saveInfo(t, { boxes: (boxesOf(t) % MAX_BOXES) + 1, counts: countsOf(t, new Date()) });
       else deleteCheck(t);
     });
     list.addEventListener('change', (e) => {
       const t = findCheck(e);
       if (!t) return;
       if (e.target.matches('.chk-num')) {
-        const qty = qtyOf(t, new Date());
-        const goal = goalOf(t);
         const raw = e.target.value.trim();
-        const isGoal = e.target.dataset.num === 'goal';
-        if (/^\d*$/.test(raw)) { if (isGoal) setGoal(t, Number(raw)); else setQuantity(t, Number(raw)); }
-        else e.target.value = isGoal ? goal || '' : qty;
+        if (/^\d*$/.test(raw)) setGoal(t, Number(raw));
+        else e.target.value = goalOf(t) || '';
         return;
       }
       if (!e.target.matches('.chk-text')) return;
       const title = e.target.value.trim();
-      if (title && title !== t.title) renameCheck(t, title);
-      else e.target.value = t.title;
+      if (title === t.title || (!title && !isSep(t))) { e.target.value = t.title; return; }
+      renameCheck(t, title);
+      render();
     });
     list.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches('.chk-text, .chk-num')) e.target.blur();

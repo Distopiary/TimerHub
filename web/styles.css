@@ -480,7 +480,6 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .chk.dragging .chk-grip { opacity: 1; cursor: grabbing; }
 .chk .check { width: 18px; height: 18px; border-radius: 5px; padding: 0; }
 .chk .check svg { width: 12px; height: 12px; }
-.chk.done .check { background: var(--success); border-color: var(--success); color: #062b1c; }
 .chk input.chk-text:not([type="checkbox"]):not([type="file"]) {
   flex: 1; min-width: 0; padding: 1px 5px; font-size: 13px; border-radius: 6px;
   background: transparent; border-color: transparent; text-overflow: ellipsis;
@@ -491,10 +490,9 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 @supports (field-sizing: content) {
   .chk input.chk-text:not([type="checkbox"]):not([type="file"]) { field-sizing: content; flex: 0 1 auto; width: auto; min-width: 40px; }
 }
-/* Plusieurs personnages : une couleur fixe par case */
+/* Une couleur fixe par case (personnage), le compteur est dans la case */
 .chk-boxes { flex: none; display: flex; gap: 4px; }
-.chk:not(.multi) .chk-boxes, .chk.multi > .check, .chk.multi .chk-plus, .chk.multi input.chk-num[data-num="qty"] { display: none !important; }
-.chk .chk-box { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: 10px; font-weight: 700; line-height: 1; }
+.chk .chk-box { width: auto; min-width: 18px; padding: 0 1px; border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: 10px; font-weight: 700; line-height: 1; }
 .chk .chk-box:hover { border-color: var(--c); filter: brightness(1.2); }
 .chk .chk-box svg { display: none; }
 .chk .chk-box.full, .chk.done .chk-box.full { background: var(--c); border-color: var(--c); color: #0b0d12; }
@@ -509,11 +507,14 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .chk-qty input.chk-num:not([type="checkbox"]):not([type="file"]) {
   width: 34px; padding: 1px 2px; font-size: 12px; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums;
 }
-.chk.has-goal .chk-num[data-num="qty"] { color: var(--text); font-weight: 600; }
-.chk:not(.has-goal) .chk-num[data-num="qty"], .chk:not(.has-goal) .chk-slash, .chk:not(.has-goal) .chk-plus { display: none; }
+.chk:not(.has-goal) .chk-slash { display: none; }
 .chk:not(.has-goal) .chk-qty { opacity: 0; }
 .chk:hover .chk-qty, .chk:focus-within .chk-qty { opacity: 1; }
-.chk .icon-btn.chk-plus { opacity: 1; width: auto; min-width: 26px; padding: 0 6px; margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--text); background: var(--surface-3); }
+/* Lignes de séparation */
+.chk-sep { height: 20px; }
+.chk-line { flex: 1; height: 1px; background: var(--muted); opacity: .45; }
+.chk.chk-sep input.chk-text { color: var(--muted); font-size: 11px; font-weight: 700; }
+.chk-sep.no-title:not(:hover):not(:focus-within) .chk-text { display: none; }
 .chk.done input.chk-text { color: var(--muted); text-decoration: line-through; }
 .chk .icon-btn { flex: none; width: 22px; height: 22px; font-size: 11px; opacity: 0; }
 .chk:hover .icon-btn, .chk .icon-btn:focus-visible { opacity: 1; }
@@ -524,6 +525,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
   .chk { height: 32px; }
   .chk-grip { width: 22px; opacity: .6; }
   .chk .check { width: 22px; height: 22px; }
+  .chk .chk-box { width: auto; min-width: 22px; }
+  .chk-sep { height: 28px; }
   .chk .icon-btn { opacity: .6; width: 28px; height: 28px; }
   .chk:not(.has-goal) .chk-qty { opacity: .6; }
   .chk .icon-btn.chk-boxbtn { width: auto; }
